@@ -1,4 +1,4 @@
-const CACHE_NAME = "color-grid-pwa-v2";
+const CACHE_NAME = "color-grid-pwa-v3";
 const ASSETS = [
   "./",
   "./index.html",

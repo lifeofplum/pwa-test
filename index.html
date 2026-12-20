@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Colour Grid 2.0 PWA Test</title>
+    <title>Color Grid PWA Test</title>
 
     <!-- PWA Manifest -->
     <link rel="manifest" href="./manifest.json" />
@@ -68,6 +68,13 @@
         letter-spacing: 0.02em;
       }
 
+      .version {
+        font-size: 0.75rem;
+        color: var(--accent);
+        font-weight: 600;
+        margin-left: 6px;
+      }
+
       .status {
         font-size: 0.75rem;
         color: var(--muted);
@@ -85,6 +92,34 @@
 
       .dot.offline {
         background: #f59e0b;
+      }
+
+      .update-banner {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 0 16px 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        font-size: 0.82rem;
+      }
+
+      .update-banner.show {
+        display: flex;
+      }
+
+      .update-banner button {
+        background: var(--accent);
+        color: #082f49;
+        border: none;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
       }
 
       main {
@@ -150,12 +185,17 @@
   </head>
   <body>
     <header>
-      <div class="title">Colour Grid 2.0</div>
+      <div class="title">Colour Grid 3.0<span class="version">v2</span></div>
       <div class="status">
         <span class="dot" id="netDot"></span>
         <span id="netText">Online</span>
       </div>
     </header>
+
+    <div class="update-banner" id="updateBanner">
+      <span>New version ready</span>
+      <button type="button" id="reloadBtn">Reload</button>
+    </div>
 
     <main>
       <div class="grid" id="grid"></div>
@@ -167,7 +207,10 @@
       <button class="ctrl" data-size="4">4×4</button>
       <button class="ctrl" id="resetBtn">Reset</button>
       <button class="ctrl" id="fsBtn">Fullscreen</button>
-      <div class="stats">Taps: <span id="tapCount">0</span> · Mode: <span id="modeLabel">Browser</span></div>
+      <button class="ctrl" id="repairCacheBtn">Reset Cache</button>
+      <div class="stats">
+        Taps: <span id="tapCount">0</span> · Mode: <span id="modeLabel">Browser</span>
+      </div>
     </footer>
 
     <script>
@@ -192,6 +235,8 @@
       const modeLabelEl = document.getElementById("modeLabel");
       const netDotEl = document.getElementById("netDot");
       const netTextEl = document.getElementById("netText");
+      const updateBannerEl = document.getElementById("updateBanner");
+      const reloadBtnEl = document.getElementById("reloadBtn");
 
       function loadState() {
         try {
@@ -262,6 +307,22 @@
         }
       });
 
+      document.getElementById("repairCacheBtn").addEventListener("click", async () => {
+        try {
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          if ("serviceWorker" in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+          location.reload();
+        } catch (_) {
+          location.reload();
+        }
+      });
+
       function updateNetwork() {
         const online = navigator.onLine;
         netDotEl.classList.toggle("offline", !online);
@@ -279,8 +340,36 @@
       window.addEventListener("offline", updateNetwork);
 
       if ("serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (refreshing) return;
+          refreshing = true;
+          location.reload();
+        });
+
+        window.addEventListener("load", async () => {
+          try {
+            const reg = await navigator.serviceWorker.register("./sw.js");
+            const promptIfWaiting = () => {
+              if (reg.waiting) {
+                updateBannerEl.classList.add("show");
+                reloadBtnEl.onclick = () => {
+                  reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                };
+              }
+            };
+
+            promptIfWaiting();
+            reg.addEventListener("updatefound", () => {
+              const worker = reg.installing;
+              if (!worker) return;
+              worker.addEventListener("statechange", () => {
+                if (worker.state === "installed" && navigator.serviceWorker.controller) {
+                  promptIfWaiting();
+                }
+              });
+            });
+          } catch (_) {}
         });
       }
 
